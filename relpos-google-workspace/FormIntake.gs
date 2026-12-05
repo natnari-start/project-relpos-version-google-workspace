@@ -20,21 +20,51 @@ function checkFormItemIds() {
 
   const form = FormApp.openById(config.formId);
   const items = form.getItems();
-  const mapping = [];
+  const formItems = items.map(item => ({
+    title: item.getTitle().trim(),
+    id: item.getId(),
+    type: item.getType().toString()
+  }));
 
-  items.forEach(item => {
-    mapping.push({
-      title: item.getTitle(),
-      id: item.getId(),
-      type: item.getType().toString()
-    });
-  });
+  Logger.log('Form Items ทั้งหมด (' + formItems.length + ' รายการ):');
+  Logger.log(JSON.stringify(formItems, null, 2));
 
-  Logger.log('Form Items ทั้งหมด (' + items.length + ' รายการ):');
-  Logger.log(JSON.stringify(mapping, null, 2));
+  // เปรียบกับ Form_Mapping และรายงานช่องที่ยังไม่มี Item ID
+  reportMappingGaps(formItems);
+  return formItems;
+}
 
-  // TODO: เขียน Item ID ลงในแท็บ Form_Mapping ตามชื่อคำถาม
-  return mapping;
+/**
+ * รายงานช่องใน Form_Mapping ที่ยังไม่มี Item ID
+ */
+function reportMappingGaps(formItems) {
+  const ss = getSpreadsheet();
+  const mapSheet = ss.getSheetByName('Form_Mapping');
+  if (!mapSheet) {
+    Logger.log('ไม่พบแท็บ Form_Mapping');
+    return;
+  }
+
+  const data = mapSheet.getDataRange().getValues();
+  const titleCol = 1; // หัวคอลัมน์จริง
+  const idCol = 4;    // Form Item ID
+
+  const unmatched = [];
+  for (let i = 1; i < data.length; i++) {
+    const sheetTitle = String(data[i][titleCol] || '').trim();
+    const existingId = data[i][idCol];
+    if (!existingId) {
+      const match = formItems.find(fi => fi.title === sheetTitle);
+      unmatched.push({
+        row: i + 1,
+        title: sheetTitle,
+        suggestedId: match ? match.id : null
+      });
+    }
+  }
+
+  Logger.log('ช่องที่ยังไม่มี Item ID: ' + unmatched.length + ' รายการ');
+  Logger.log(JSON.stringify(unmatched, null, 2));
 }
 
 /**
@@ -96,18 +126,30 @@ function onFormSubmit(e) {
       return;
     }
 
-    // TODO: อ่านคำตอบตาม Item ID จาก Form_Mapping และแปลงข้อมูล
-    // TODO: แปลงราคาขายล้าน→บาท, เบอร์โทร, แยกสถานะทรัพย์กับสถานะงาน
+    // อ่านคำตอบจริง
+    const itemResponses = response.getItemResponses();
+    const answers = {};
+    itemResponses.forEach(ir => {
+      answers[ir.getItem().getId()] = ir.getResponse();
+    });
+
+    // TODO: ใช้ Form_Mapping เพื่อแปลง Item ID → ข้อมูลทรัพย์
+    // ตัวอย่างการแปลงราคา (ต้องมี Mapping ครบถ้วนก่อน)
+    const priceSaleMillion = answers['PLACEHOLDER_PRICE_ITEM_ID']; // แทนด้วย ID จริง
+    const priceSaleThb = convertMillionToBaht(priceSaleMillion);
 
     const propertyId = createProperty({
       source_response_id: responseId,
-      status_relpos: 'pending_post'
+      price_sale_thb: priceSaleThb || '',
+      status_relpos: 'pending_post',
+      property_availability: answers['PLACEHOLDER_STATUS_ITEM_ID'] || ''
     });
 
     logFormSubmission(formId, responseId, propertyId, 'processed', '', timestamp);
-    Logger.log('สร้างทรัพย์สำเร็จ: ' + propertyId);
+    Logger.log('สร้างทรัพย์สำเร็จ: ' + propertyId + ' (ราคาบาท: ' + priceSaleThb + ')');
 
   } catch (err) {
     Logger.log('เกิดข้อผิดพลาดใน onFormSubmit: ' + err.message);
+    // บันทึก error ถ้าต้องการ
   }
 }
