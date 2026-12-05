@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RELPOS</title>
+  <style>
+    body { font-family: 'Sarabun', 'Segoe UI', Tahoma, sans-serif; margin: 0; background: #f5f7fa; }
+    .header { background: #1a365d; color: white; padding: 16px 24px; }
+    .header h1 { margin: 0; font-size: 1.4rem; }
+    .container { max-width: 1200px; margin: 24px auto; padding: 0 16px; }
+    .card { background: white; border-radius: 8px; padding: 20px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    .status-badge { display: inline-block; padding: 4px 10px; border-radius: 12px; font-size: 0.85rem; }
+    .pending { background: #fef3c7; color: #92400e; }
+    .posted { background: #d1fae5; color: #065f46; }
+    button { background: #2563eb; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; }
+    button:hover { background: #1d4ed8; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>RELPOS — ระบบจัดการลงประกาศอสังหาริมทรัพย์</h1>
+  </div>
+
+  <div class="container">
+    <div class="card">
+      <h2>ภาพรวม</h2>
+      <p>ระบบพร้อมใช้งานแล้ว (ร่างพัฒนาต่อ)</p>
+      <div id="stats">กำลังโหลดข้อมูล...</div>
+    </div>
+
+    <div class="card">
+      <h2>ทรัพย์ล่าสุด</h2>
+      <div id="property-list">ยังไม่มีข้อมูล</div>
+    </div>
+  </div>
+
+  <script>
+    // TODO: เชื่อม google.script.run เพื่อดึงข้อมูลจริง
+    console.log('RELPOS Web App loaded');
+  </script>
+</body>
+</html>
