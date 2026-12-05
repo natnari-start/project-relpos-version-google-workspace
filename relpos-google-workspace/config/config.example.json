@@ -1,0 +1,6 @@
+{
+  "formId": "YOUR_FORM_ID_HERE",
+  "spreadsheetId": "YOUR_SPREADSHEET_ID_HERE",
+  "timezone": "Asia/Bangkok",
+  "note": "เก็บค่าจริงไว้ใน Script Properties ของ Apps Script เท่านั้น ห้าม commit ค่าจริงลง Git"
+}
