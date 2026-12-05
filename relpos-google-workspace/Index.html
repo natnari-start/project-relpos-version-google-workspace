@@ -6,16 +6,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>RELPOS</title>
   <style>
-    body { font-family: 'Sarabun', 'Segoe UI', Tahoma, sans-serif; margin: 0; background: #f5f7fa; }
+    body { font-family: 'Sarabun', 'Segoe UI', Tahoma, sans-serif; margin: 0; background: #f5f7fa; color: #1f2937; }
     .header { background: #1a365d; color: white; padding: 16px 24px; }
     .header h1 { margin: 0; font-size: 1.4rem; }
     .container { max-width: 1200px; margin: 24px auto; padding: 0 16px; }
     .card { background: white; border-radius: 8px; padding: 20px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+    .stat-box { background: #f8fafc; padding: 12px; border-radius: 6px; text-align: center; }
+    .stat-box .num { font-size: 1.8rem; font-weight: bold; color: #1a365d; }
+    .stat-box .label { font-size: 0.85rem; color: #64748b; }
     .status-badge { display: inline-block; padding: 4px 10px; border-radius: 12px; font-size: 0.85rem; }
     .pending { background: #fef3c7; color: #92400e; }
-    .posted { background: #d1fae5; color: #065f46; }
     button { background: #2563eb; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; }
     button:hover { background: #1d4ed8; }
+    #loading { color: #64748b; }
   </style>
 </head>
 <body>
@@ -26,8 +30,8 @@
   <div class="container">
     <div class="card">
       <h2>ภาพรวม</h2>
-      <p>ระบบพร้อมใช้งานแล้ว (ร่างพัฒนาต่อ)</p>
-      <div id="stats">กำลังโหลดข้อมูล...</div>
+      <div id="stats"><span id="loading">กำลังโหลดข้อมูล...</span></div>
+      <button onclick="loadDashboard()" style="margin-top:12px;">รีเฟรช</button>
     </div>
 
     <div class="card">
@@ -37,8 +41,33 @@
   </div>
 
   <script>
-    // TODO: เชื่อม google.script.run เพื่อดึงข้อมูลจริง
-    console.log('RELPOS Web App loaded');
+    function loadDashboard() {
+      document.getElementById('stats').innerHTML = 'กำลังโหลด...';
+      google.script.run
+        .withSuccessHandler(function(summary) {
+          let html = '<div class="stats-grid">';
+          html += '<div class="stat-box"><div class="num">' + (summary.totalProperties || 0) + '</div><div class="label">ทรัพย์ทั้งหมด</div></div>';
+          html += '<div class="stat-box"><div class="num">' + (summary.totalListings || 0) + '</div><div class="label">ประกาศ</div></div>';
+          html += '<div class="stat-box"><div class="num">' + (summary.totalPosts || 0) + '</div><div class="label">โพสต์จริง</div></div>';
+          html += '<div class="stat-box"><div class="num">' + (summary.totalLeads || 0) + '</div><div class="label">ผู้สนใจ</div></div>';
+          html += '</div>';
+          if (summary.byStatus && Object.keys(summary.byStatus).length) {
+            html += '<p style="margin-top:12px;"><strong>ตามสถานะ:</strong> ';
+            for (let st in summary.byStatus) {
+              html += st + ' (' + summary.byStatus[st] + ') ';
+            }
+            html += '</p>';
+          }
+          document.getElementById('stats').innerHTML = html;
+        })
+        .withFailureHandler(function(err) {
+          document.getElementById('stats').innerHTML = '<span style="color:red;">โหลดข้อมูลไม่สำเร็จ: ' + err.message + '</span>';
+        })
+        .getDashboardSummary();
+    }
+
+    // โหลดข้อมูลเมื่อเปิดหน้า
+    window.onload = loadDashboard;
   </script>
 </body>
 </html>
