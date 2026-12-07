@@ -45,7 +45,7 @@
 3. อนุญาตสิทธิ์ถ้าถูกถาม (ครั้งแรก)
 4. ตรวจในชีตว่ามีแท็บใหม่: `Properties`, `Form_Submissions`, `Listings`, `Listing_Posts`, `Leads`, `Employers`, `Condition_Categories`, `Condition_Items`, `Employer_Conditions` และ `Form_Mapping`
 
-หากมี `Form_Mapping` อยู่แล้ว ตรวจหัวคอลัมน์ `Property Field`, `Question Title`, `Form Item ID` และใช้ฟิลด์ตามรายการใน `FORM_FIELDS` ของ `FormIntake.gs` ระบบจะหยุดเมื่อพบหัวคอลัมน์ไม่ตรง ให้ตรวจตารางเดิมก่อนแก้ไข
+ระบบอ่าน `Form_Mapping` เดิมจากหัวคอลัมน์ `หัวคอลัมน์จริง`, `ปลายทางที่เสนอ` และ `Form Item ID` หรือใช้ `Property Field`, `Question Title` และ `Form Item ID` เมื่อสร้างใหม่ เก็บโครงสร้างเดิมไว้และตรวจรายการ `unsupported_destination` ใน Execution log ซึ่งเป็นฟิลด์ที่รุ่นนี้ยังไม่ได้นำเข้า เบอร์โทรหรือช่องทางติดต่อจาก `Property_Contacts.contact_channel` จะบันทึกใน `Properties.contact_phone`
 
 ## ขั้นตอนที่ 4: ตรวจ Form Item IDs
 
@@ -53,7 +53,7 @@
 2. เปิด **Execution log** (ด้านล่าง)
 3. นำผลไปเปรียบเทียบกับชื่อคำถามในแท็บ `Form_Mapping`
 4. เติม Item ID ในคอลัมน์ `Form Item ID` ของแต่ละแถว
-5. หากชื่อคำถามไม่ตรง ให้รัน `reportMappingGaps()` จาก Editor และตรวจชื่อกับฟอร์มจริง แก้ `Question Title` ให้ตรงแล้วคัดลอก Item ID จาก Execution log ตรวจเป็นพิเศษที่ `price_sale_thb` และ `contact_phone` หากชื่อซ้ำ ให้ตรวจประเภทและตำแหน่งของคำถามจากฟอร์มก่อนเลือก
+5. หากชื่อคำถามไม่ตรง ให้รัน `reportMappingGaps()` จาก Editor และตรวจชื่อกับฟอร์มจริง ตรวจ `Question Title` หรือ `หัวคอลัมน์จริง` ให้ตรงแล้วคัดลอก Item ID จาก Execution log ตรวจเป็นพิเศษที่ `price_sale_thb` และ `contact_phone` หากชื่อซ้ำ ให้ตรวจประเภทและตำแหน่งของคำถามจากฟอร์มก่อนเลือก
 
 ## ขั้นตอนที่ 5: Deploy Web App
 

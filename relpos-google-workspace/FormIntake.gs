@@ -13,7 +13,8 @@ const FORM_FIELDS = {
   price_sale_thb: 'ราคาขาย (ล้านบาท)',
   price_rent_thb: 'ค่าเช่า (บาท/เดือน)',
   property_availability: 'สถานะทรัพย์',
-  contact_phone: 'เบอร์โทรศัพท์'
+  contact_phone: 'เบอร์โทรศัพท์',
+  employer_code: 'รหัสผู้ว่าจ้าง'
 };
 
 function initFormMappingSheet_() {
@@ -31,19 +32,25 @@ function readFormMapping_() {
   const sheet = getSpreadsheet_().getSheetByName('Form_Mapping');
   if (!sheet) throw new Error('ไม่พบ Form_Mapping ให้รัน initializeAllSystemSheets ก่อน');
   const [headers, ...rows] = sheet.getDataRange().getDisplayValues();
-  const columns = FORM_MAPPING_HEADERS.map(name => headers.indexOf(name));
+  const legacyHeaders = ['ปลายทางที่เสนอ', 'หัวคอลัมน์จริง', 'Form Item ID'];
+  const legacy = FORM_MAPPING_HEADERS.some(name => !headers.includes(name));
+  const columns = (legacy ? legacyHeaders : FORM_MAPPING_HEADERS).map(name => headers.indexOf(name));
   if (columns.includes(-1)) throw new Error('ตรวจหัวตาราง Form_Mapping ตามคู่มือ');
   const fields = new Set();
   const ids = new Set();
   return rows.flatMap((row, index) => {
-    const [field, title, id] = columns.map(column => row[column].trim());
-    if (!field && !title && !id) return [];
-    if (!Object.prototype.hasOwnProperty.call(FORM_FIELDS, field) || fields.has(field) || (id && ids.has(id))) {
+    const [destination, title, id] = columns.map(column => row[column].trim());
+    if (!destination && !title && !id) return [];
+    if (legacy && destination === 'Form_Submissions.submitted_at') return [];
+    const field = destination === 'Property_Contacts.contact_channel' ? 'contact_phone'
+      : legacy && destination.startsWith('Properties.') ? destination.slice('Properties.'.length) : destination;
+    const supported = Object.prototype.hasOwnProperty.call(FORM_FIELDS, field);
+    if ((!supported && !legacy) || (supported && fields.has(field)) || (id && ids.has(id))) {
       throw new Error('ตรวจฟิลด์หรือ Item ID ซ้ำใน Form_Mapping แถว ' + (index + 2));
     }
-    fields.add(field);
+    if (supported) fields.add(field);
     if (id) ids.add(id);
-    return [{field, title, id, row: index + 2}];
+    return [{field, title, id, supported, row: index + 2}];
   });
 }
 
@@ -74,7 +81,7 @@ function logMappingGaps_(items) {
     const mapped = items.find(item => item.id === entry.id);
     return {...entry, mappedTitle: mapped ? mapped.title : null,
       suggestedId: matches.length === 1 ? matches[0].id : null,
-      status: !entry.id ? 'missing' : !mapped ? 'unknown_id' :
+      status: !entry.supported ? 'unsupported_destination' : !entry.id ? 'missing' : !mapped ? 'unknown_id' :
         mapped.title !== entry.title ? 'title_mismatch' : 'ok'};
   });
   Logger.log(JSON.stringify(report.filter(entry => entry.status !== 'ok'), null, 2));
@@ -91,8 +98,8 @@ function mapFormAnswers_(mapping, answers) {
     }
   }
   const data = {};
-  for (const {field, id} of mapping) {
-    if (id && answers.has(id)) data[field] = answers.get(id);
+  for (const {field, id, supported} of mapping) {
+    if (supported && id && answers.has(id)) data[field] = answers.get(id);
   }
   if (data.price_sale_thb !== undefined && data.price_sale_thb !== '') {
     data.price_sale_thb = convertMillionToBaht_(data.price_sale_thb);
@@ -116,7 +123,7 @@ function onFormSubmit(e) {
 
     const mapping = readFormMapping_();
     const itemIds = new Set(e.source.getItems().map(item => String(item.getId())));
-    if (mapping.some(entry => entry.id && !itemIds.has(entry.id))) {
+    if (mapping.some(entry => entry.supported && entry.id && !itemIds.has(entry.id))) {
       throw new Error('พบ Item ID ที่ไม่มีในฟอร์ม ให้รัน reportMappingGaps');
     }
     const answers = new Map(e.response.getItemResponses().map(answer => [
