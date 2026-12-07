@@ -1,42 +1,17 @@
-/**
- * Auth & Roles Module
- * ตรวจสิทธิ์ฝั่งเซิร์ฟเวอร์
- */
+const ROLES = { ADMIN: 'Admin', MANAGER: 'Manager', AGENT: 'Agent', VIEWER: 'Viewer' };
 
-const ROLES = {
-  ADMIN: 'Admin',
-  MANAGER: 'Manager',
-  AGENT: 'Agent',
-  VIEWER: 'Viewer'
-};
+function getCurrentUserRole_() {
+  const email = Session.getActiveUser().getEmail().toLowerCase();
+  if (!email) return null;
+  if (email === Session.getEffectiveUser().getEmail().toLowerCase()) return ROLES.ADMIN;
 
-/**
- * ดึงบทบาทของผู้ใช้ปัจจุบัน
- * TODO: เชื่อมกับแท็บ Users หรือ Script Properties
- */
-function getCurrentUserRole() {
-  const email = Session.getActiveUser().getEmail();
-  // ตัวอย่าง: คืนบทบาท Admin สำหรับเจ้าของโปรเจกต์
-  // ในการใช้งานจริงควรอ่านจากแท็บ Users
-  Logger.log('ผู้ใช้ปัจจุบัน: ' + email);
-  return ROLES.ADMIN; // ตัวยัง
+  const value = PropertiesService.getScriptProperties().getProperty('WEB_ALLOWED_EMAILS') || '';
+  const allowed = value.split(',').map(entry => entry.trim().toLowerCase());
+  return allowed.includes(email) ? ROLES.VIEWER : null;
 }
 
-/**
- * ตรวจสิทธิ์ก่อนทำงาน
- */
-function requireRole(allowedRoles) {
-  const role = getCurrentUserRole();
-  if (!allowedRoles.includes(role)) {
-    throw new Error('ไม่มีสิทธิ์ในการทำงานนี้');
-  }
+function requireRole_(allowedRoles) {
+  const role = getCurrentUserRole_();
+  if (!allowedRoles.includes(role)) throw new Error('ไม่มีสิทธิ์ในการทำงานนี้');
   return role;
-}
-
-/**
- * ตรวจสิทธิ์ดูข้อมูลติดต่อเจ้าของทรัพย์
- */
-function canViewContactInfo() {
-  const role = getCurrentUserRole();
-  return [ROLES.ADMIN, ROLES.MANAGER, ROLES.AGENT].includes(role);
 }

@@ -7,17 +7,17 @@
  * @param {number|string} millionValue เช่น 3.25
  * @returns {number|null}
  */
-function convertMillionToBaht(millionValue) {
+function convertMillionToBaht_(millionValue) {
   if (millionValue === '' || millionValue === null || millionValue === undefined) return null;
-  const num = parseFloat(String(millionValue).replace(/,/g, ''));
-  if (isNaN(num) || num <= 0) return null;
+  const num = Number(String(millionValue).replace(/,/g, '').trim());
+  if (!Number.isFinite(num) || num <= 0) return null;
   return Math.round(num * 1000000);
 }
 
 /**
  * เก็บเบอร์โทรเป็นข้อความ คงเลขศูนย์นำหน้า
  */
-function normalizePhone(phone) {
+function normalizePhone_(phone) {
   if (!phone) return '';
   return String(phone).trim();
 }
@@ -25,7 +25,7 @@ function normalizePhone(phone) {
 /**
  * สร้างรหัสทรัพย์ภายในที่ไม่ซ้ำ
  */
-function generatePropertyId() {
+function generatePropertyId_() {
   const now = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyyMMddHHmmss');
   const rand = Math.floor(Math.random() * 9000) + 1000;
   return 'PROP-' + now + '-' + rand;
@@ -34,15 +34,15 @@ function generatePropertyId() {
 /**
  * วันที่ปัจจุบัน Asia/Bangkok
  */
-function nowBangkok() {
+function nowBangkok_() {
   return Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd HH:mm:ss');
 }
 
 /**
  * อ่านชีตตาม config
  */
-function getSpreadsheet() {
-  const config = getConfig();
+function getSpreadsheet_() {
+  const config = getConfig_();
   if (!config.spreadsheetId) {
     throw new Error('SPREADSHEET_ID ยังไม่ได้ตั้งค่าใน Script Properties');
   }
@@ -52,7 +52,7 @@ function getSpreadsheet() {
 /**
  * สร้างแท็บถ้ายังไม่มี
  */
-function getOrCreateSheet(ss, sheetName, headers) {
+function getOrCreateSheet_(ss, sheetName, headers) {
   let sheet = ss.getSheetByName(sheetName);
   if (!sheet) {
     sheet = ss.insertSheet(sheetName);

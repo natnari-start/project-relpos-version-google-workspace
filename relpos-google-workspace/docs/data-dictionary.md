@@ -13,6 +13,7 @@
 | district | text | เขต/อำเภอ |
 | subdistrict | text | แขวง/ตำบล |
 | price_sale_thb | number | ราคาขาย (บาท) |
+| contact_phone | text | เบอร์ติดต่อจากคำตอบฟอร์ม คงเลขศูนย์นำหน้า |
 | price_rent_thb | number | ค่าเช่ารายเดือน (บาท) — ถ้ามี |
 | listing_type | text | ขาย / เช่า / ทั้งสอง — ถ้ามีในฟอร์มต้นทาง |
 | status_relpos | text | สถานะงาน RELPOS (pending_post, posted, has_leads, closed, withdrawn) |
@@ -42,6 +43,9 @@
 - Condition_Categories
 - Condition_Items
 - Employer_Conditions (เก็บประวัติด้วย effective_from / effective_to)
+
+### Form_Mapping
+`Property Field`, `Question Title`, `Form Item ID` โดยใช้ Item ID จากฟอร์มที่ตั้งไว้ใน Script Properties
 
 ## กฎการแปลงข้อมูลสำคัญ
 - ราคาขายจากฟอร์ม (ล้านบาท) × 1,000,000 → บาท

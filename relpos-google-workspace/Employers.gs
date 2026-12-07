@@ -19,19 +19,19 @@ const EMPLOYER_CONDITIONS_HEADERS = [
   'id', 'employer_id', 'item_id', 'value', 'unit', 'effective_from', 'effective_to', 'status', 'notes', 'created_at'
 ];
 
-function initEmployerSheets() {
-  const ss = getSpreadsheet();
-  getOrCreateSheet(ss, 'Employers', EMPLOYERS_HEADERS);
-  getOrCreateSheet(ss, 'Condition_Categories', CONDITION_CATEGORIES_HEADERS);
-  getOrCreateSheet(ss, 'Condition_Items', CONDITION_ITEMS_HEADERS);
-  getOrCreateSheet(ss, 'Employer_Conditions', EMPLOYER_CONDITIONS_HEADERS);
+function initEmployerSheets_() {
+  const ss = getSpreadsheet_();
+  getOrCreateSheet_(ss, 'Employers', EMPLOYERS_HEADERS);
+  getOrCreateSheet_(ss, 'Condition_Categories', CONDITION_CATEGORIES_HEADERS);
+  getOrCreateSheet_(ss, 'Condition_Items', CONDITION_ITEMS_HEADERS);
+  getOrCreateSheet_(ss, 'Employer_Conditions', EMPLOYER_CONDITIONS_HEADERS);
   Logger.log('แท็บผู้ว่าจ้าง + เงื่อนไข 4 ตาราง พร้อมใช้งาน');
 }
 
 /**
  * ดึงเงื่อนไขของผู้ว่าจ้างตามวันที่รับงาน (รองรับการตรวจย้อนหลัง)
  */
-function getEmployerConditionsAsOf(employerId, asOfDate) {
+function getEmployerConditionsAsOf_(employerId, asOfDate) {
   // TODO: พัฒนาเพื่อดึงเงื่อนไขที่มีผลตาม asOfDate
   Logger.log('ดึงเงื่อนไขของ employer: ' + employerId + ' ณ วันที่ ' + asOfDate);
   return [];

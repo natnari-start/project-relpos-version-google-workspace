@@ -1,19 +1,12 @@
 # คู่มือติดตั้งและ Deploy RELPOS Google Workspace
 
-## ทรัพยากรที่ใช้
-
-| รายการ | ค่า |
-|--------|-----|
-| Google Form ID | `1me1UslDtOMKxdyrEXVkICk1OEhOUvWIRly_iw0BdKXc` |
-| Google Sheets ID | `1NScTiUrn46ABUzFnR4_hXvw8se1kSZXSv2HLB_3dwkA` |
-| สาขาพัฒนา | `dev/relpos-gs-v1` |
+ใช้สาขา `dev/relpos-gs-v1` และโฟลเดอร์ `relpos-google-workspace/` เก็บ ID ที่ได้รับสำหรับการติดตั้งไว้ใน Script Properties ของโปรเจกต์แต่ละสภาพแวดล้อม
 
 ## ขั้นตอนที่ 1: สร้าง Apps Script Project ใหม่
 
-1. เปิด Google Sheets ข้อมูลทรัพย์
-   - ลิงก์: https://docs.google.com/spreadsheets/d/1NScTiUrn46ABUzFnR4_hXvw8se1kSZXSv2HLB_3dwkA/edit
-2. ไปที่ **Extensions → Apps Script**
-3. ถ้ามีโค้ดเดิม ให้ลบทั้งหมด (สร้างโปรเจกต์ใหม่ ห้ามแก้โค้ดเดิม)
+1. เปิด Google Sheets “ข้อมูลทรัพย์” ตรวจชื่อแท็บคำตอบและการเชื่อมโยงเดิมจากหน้าจอ
+2. ใช้ [Apps Script](https://script.google.com/home) → **New project** สร้างโปรเจกต์แยก เพื่อใช้กับชีตที่มีอยู่ผ่าน `SPREADSHEET_ID`
+3. ตั้งชื่อโปรเจกต์ใหม่ เช่น `RELPOS Google Workspace`
 4. สร้างไฟล์ต่อไปนี้ในโปรเจกต์ Apps Script:
 
 | ชื่อไฟล์ใน GitHub | ชื่อไฟล์ใน Apps Script |
@@ -40,17 +33,19 @@
 
 | Property | Value |
 |----------|-------|
-| `FORM_ID` | `1me1UslDtOMKxdyrEXVkICk1OEhOUvWIRly_iw0BdKXc` |
-| `SPREADSHEET_ID` | `1NScTiUrn46ABUzFnR4_hXvw8se1kSZXSv2HLB_3dwkA` |
+| `FORM_ID` | ID ฟอร์มที่ระบุในคำสั่งติดตั้ง |
+| `SPREADSHEET_ID` | ID ชีตที่ระบุในคำสั่งติดตั้ง |
 
-4. กด **Save script properties**
+4. กด **Save script properties** แล้วเปิดหน้าตั้งค่าอีกครั้งเพื่อตรวจสองค่า หากจะให้ผู้ใช้ในโดเมนดูแดชบอร์ด ให้ระบุอีเมลที่อนุญาตคั่นด้วยจุลภาคใน `WEB_ALLOWED_EMAILS`
 
 ## ขั้นตอนที่ 3: สร้างแท็บระบบ
 
 1. ใน Apps Script Editor เลือกฟังก์ชัน `initializeAllSystemSheets`
 2. กด **Run**
 3. อนุญาตสิทธิ์ถ้าถูกถาม (ครั้งแรก)
-4. ตรวจในชีตว่ามีแท็บใหม่: `Properties`, `Form_Submissions`, `Listings`, `Listing_Posts`, `Leads`, `Employers`, `Condition_Categories`, `Condition_Items`, `Employer_Conditions`
+4. ตรวจในชีตว่ามีแท็บใหม่: `Properties`, `Form_Submissions`, `Listings`, `Listing_Posts`, `Leads`, `Employers`, `Condition_Categories`, `Condition_Items`, `Employer_Conditions` และ `Form_Mapping`
+
+หากมี `Form_Mapping` อยู่แล้ว ตรวจหัวคอลัมน์ `Property Field`, `Question Title`, `Form Item ID` และใช้ฟิลด์ตามรายการใน `FORM_FIELDS` ของ `FormIntake.gs` ระบบจะหยุดเมื่อพบหัวคอลัมน์ไม่ตรง ให้ตรวจตารางเดิมก่อนแก้ไข
 
 ## ขั้นตอนที่ 4: ตรวจ Form Item IDs
 
@@ -58,7 +53,7 @@
 2. เปิด **Execution log** (ด้านล่าง)
 3. นำผลไปเปรียบเทียบกับชื่อคำถามในแท็บ `Form_Mapping`
 4. เติม Item ID ในคอลัมน์ `Form Item ID` ของแต่ละแถว
-5. **ห้ามเดา ID** ถ้าชื่อคำถามไม่ตรงทั้งหมด ให้รัน `reportMappingGaps` ดูข้อเสนอแนะนำก่อน
+5. หากชื่อคำถามไม่ตรง ให้รัน `reportMappingGaps()` จาก Editor และตรวจชื่อกับฟอร์มจริง แก้ `Question Title` ให้ตรงแล้วคัดลอก Item ID จาก Execution log ตรวจเป็นพิเศษที่ `price_sale_thb` และ `contact_phone` หากชื่อซ้ำ ให้ตรวจประเภทและตำแหน่งของคำถามจากฟอร์มก่อนเลือก
 
 ## ขั้นตอนที่ 5: Deploy Web App
 
@@ -67,22 +62,16 @@
 3. ตั้งค่า:
    - Description: `RELPOS Google Workspace v1`
    - Execute as: **Me**
-   - Who has access: **Anyone within [your domain]** หรือ **Anyone** (ตามนโยบาย)
+   - Who has access: ขอให้เจ้าของเลือกระดับก่อนกด Deploy ใช้ **Only myself** สำหรับเจ้าของ หรือ **Anyone within [your domain]** ตามที่บัญชีรองรับและอนุมัติ ร่วมกับ `WEB_ALLOWED_EMAILS` ตัวเลือก **Anyone** อาจเปิด URL ถึงคนนอกโดเมน แอปจะปฏิเสธผู้ใช้ที่ Google ไม่ส่งอีเมลให้
 4. คลิก **Deploy**
-5. คัดลอก **Web app URL** ไว้ใช้งาน
+5. คัดลอก **Web app URL** และตรวจด้วยบัญชีเจ้าของ รวมถึงบัญชีอื่นตามระดับที่เลือก
 
 ## ขั้นตอนที่ 6: ติดตั้งทริกเกอร์รับฟอร์ม (ทำเมื่อพร้อม)
 
-1. ใน Apps Script Editor ไปที่ **Triggers** (เฟืองนาฬิกา)
-2. คลิก **Add Trigger**
-3. ตั้งค่า:
-   - Function: `onFormSubmit`
-   - Event source: **From form**
-   - Event type: **On form submit**
-4. เลือกฟอร์มที่ต้องการ
-5. กด **Save**
-
-**หมายเหตุ:** ให้ทดสอบกับสำเนาฟอร์ม+ชีตก่อนเปิดทริกเกอร์จริง
+1. สร้างโปรเจกต์ทดสอบแยก ตั้ง Script Properties เป็น ID ของสำเนาฟอร์มและชีตทดสอบ และตรวจ Item ID ของสำเนาจาก Execution log
+2. ให้เจ้าของอนุญาต OAuth เมื่อ Google แสดงหน้าจอยืนยัน จาก Editor ของโปรเจกต์ทดสอบเลือก `installFormSubmitTrigger` และกด Run ฟังก์ชันจะผูกกับฟอร์มตาม `FORM_ID`
+3. เปิด **Triggers** ตรวจ `onFormSubmit` → **From form** → **On form submit** แล้วส่งข้อมูลสมมติจากหน้าผู้ตอบฟอร์ม สำรวจ **Executions**, `Form_Submissions` และ `Properties`
+4. ตรวจคอลัมน์ `price_sale_thb` เป็นตัวเลข 3250000 และ `contact_phone` แสดงเลข 0 นำหน้า ติดตั้งทริกเกอร์ฟอร์มจริงด้วยฟังก์ชันเดิมหลังผ่านการทดสอบและได้รับการยืนยันเท่านั้น
 
 ## สิ่งที่ต้องตรวจก่อนใช้งานจริง
 

@@ -1,155 +1,145 @@
-/**
- * Form Intake Module
- * รับคำตอบจาก Google Form → สร้างทรัพย์ในระบบ RELPOS
- */
-
 const FORM_SUBMISSIONS_HEADERS = [
   'form_id', 'response_id', 'property_id', 'status', 'processed_at', 'error_message', 'raw_timestamp'
 ];
+const FORM_MAPPING_HEADERS = ['Property Field', 'Question Title', 'Form Item ID'];
+const FORM_FIELDS = {
+  code: 'รหัสทรัพย์',
+  listing_type: 'ประเภทประกาศ',
+  property_type: 'ประเภททรัพย์',
+  project_name: 'ชื่อโครงการ',
+  province: 'จังหวัด',
+  district: 'อำเภอ / เขต',
+  subdistrict: 'ตำบล / แขวง',
+  price_sale_thb: 'ราคาขาย (ล้านบาท)',
+  price_rent_thb: 'ค่าเช่า (บาท/เดือน)',
+  property_availability: 'สถานะทรัพย์',
+  contact_phone: 'เบอร์โทรศัพท์'
+};
 
-/**
- * อ่าน Form Item IDs จริงจากฟอร์ม และเปรียบเทียบกับ Form_Mapping
- * ห้ามเดา ID เด็ดขาด
- */
-function checkFormItemIds() {
-  const config = getConfig();
-  if (!config.formId) {
-    Logger.log('ยังไม่ได้ตั้งค่า FORM_ID ใน Script Properties');
+function initFormMappingSheet_() {
+  const ss = getSpreadsheet_();
+  if (ss.getSheetByName('Form_Mapping')) {
+    readFormMapping_();
     return;
   }
+  const sheet = getOrCreateSheet_(ss, 'Form_Mapping', FORM_MAPPING_HEADERS);
+  const rows = Object.entries(FORM_FIELDS).map(([field, title]) => [field, title, '']);
+  sheet.getRange(2, 1, rows.length, FORM_MAPPING_HEADERS.length).setValues(rows);
+}
 
-  const form = FormApp.openById(config.formId);
-  const items = form.getItems();
-  const formItems = items.map(item => ({
-    title: item.getTitle().trim(),
-    id: item.getId(),
-    type: item.getType().toString()
+function readFormMapping_() {
+  const sheet = getSpreadsheet_().getSheetByName('Form_Mapping');
+  if (!sheet) throw new Error('ไม่พบ Form_Mapping ให้รัน initializeAllSystemSheets ก่อน');
+  const [headers, ...rows] = sheet.getDataRange().getDisplayValues();
+  const columns = FORM_MAPPING_HEADERS.map(name => headers.indexOf(name));
+  if (columns.includes(-1)) throw new Error('ตรวจหัวตาราง Form_Mapping ตามคู่มือ');
+  const fields = new Set();
+  const ids = new Set();
+  return rows.flatMap((row, index) => {
+    const [field, title, id] = columns.map(column => row[column].trim());
+    if (!field && !title && !id) return [];
+    if (!Object.prototype.hasOwnProperty.call(FORM_FIELDS, field) || fields.has(field) || (id && ids.has(id))) {
+      throw new Error('ตรวจฟิลด์หรือ Item ID ซ้ำใน Form_Mapping แถว ' + (index + 2));
+    }
+    fields.add(field);
+    if (id) ids.add(id);
+    return [{field, title, id, row: index + 2}];
+  });
+}
+
+function getFormItems_() {
+  const {formId} = getConfig_();
+  if (!formId) throw new Error('ตั้งค่า FORM_ID ก่อน');
+  return FormApp.openById(formId).getItems().map(item => ({
+    title: item.getTitle().trim(), id: String(item.getId()), type: String(item.getType())
   }));
-
-  Logger.log('Form Items ทั้งหมด (' + formItems.length + ' รายการ):');
-  Logger.log(JSON.stringify(formItems, null, 2));
-
-  // เปรียบกับ Form_Mapping และรายงานช่องที่ยังไม่มี Item ID
-  reportMappingGaps(formItems);
-  return formItems;
 }
 
-/**
- * รายงานช่องใน Form_Mapping ที่ยังไม่มี Item ID
- */
-function reportMappingGaps(formItems) {
-  const ss = getSpreadsheet();
-  const mapSheet = ss.getSheetByName('Form_Mapping');
-  if (!mapSheet) {
-    Logger.log('ไม่พบแท็บ Form_Mapping');
-    return;
-  }
+function checkFormItemIds() {
+  requireRole_([ROLES.ADMIN]);
+  const items = getFormItems_();
+  Logger.log(JSON.stringify(items, null, 2));
+  logMappingGaps_(items);
+}
 
-  const data = mapSheet.getDataRange().getValues();
-  const titleCol = 1; // หัวคอลัมน์จริง
-  const idCol = 4;    // Form Item ID
+function reportMappingGaps() {
+  requireRole_([ROLES.ADMIN]);
+  logMappingGaps_(getFormItems_());
+}
 
-  const unmatched = [];
-  for (let i = 1; i < data.length; i++) {
-    const sheetTitle = String(data[i][titleCol] || '').trim();
-    const existingId = data[i][idCol];
-    if (!existingId) {
-      const match = formItems.find(fi => fi.title === sheetTitle);
-      unmatched.push({
-        row: i + 1,
-        title: sheetTitle,
-        suggestedId: match ? match.id : null
-      });
+function logMappingGaps_(items) {
+  const rows = readFormMapping_();
+  const report = rows.map(entry => {
+    const matches = items.filter(item => item.title === entry.title);
+    const mapped = items.find(item => item.id === entry.id);
+    return {...entry, mappedTitle: mapped ? mapped.title : null,
+      suggestedId: matches.length === 1 ? matches[0].id : null,
+      status: !entry.id ? 'missing' : !mapped ? 'unknown_id' :
+        mapped.title !== entry.title ? 'title_mismatch' : 'ok'};
+  });
+  Logger.log(JSON.stringify(report.filter(entry => entry.status !== 'ok'), null, 2));
+}
+
+function initFormSubmissionsSheet_() {
+  getOrCreateSheet_(getSpreadsheet_(), 'Form_Submissions', FORM_SUBMISSIONS_HEADERS);
+}
+
+function mapFormAnswers_(mapping, answers) {
+  for (const field of ['price_sale_thb', 'contact_phone']) {
+    if (!mapping.some(entry => entry.field === field && entry.id)) {
+      throw new Error('กรอก Item ID ของ ' + field + ' ใน Form_Mapping');
     }
   }
-
-  Logger.log('ช่องที่ยังไม่มี Item ID: ' + unmatched.length + ' รายการ');
-  Logger.log(JSON.stringify(unmatched, null, 2));
-}
-
-/**
- * สร้างแท็บ Form_Submissions ถ้ายังไม่มี
- */
-function initFormSubmissionsSheet() {
-  const ss = getSpreadsheet();
-  getOrCreateSheet(ss, 'Form_Submissions', FORM_SUBMISSIONS_HEADERS);
-  Logger.log('แท็บ Form_Submissions พร้อมใช้งาน');
-}
-
-/**
- * ตรวจว่า response_id ถูกประมวลผลไปแล้วหรือไม่ (กันซ้ำ)
- */
-function isResponseAlreadyProcessed(formId, responseId) {
-  const ss = getSpreadsheet();
-  const sheet = ss.getSheetByName('Form_Submissions');
-  if (!sheet) return false;
-
-  const data = sheet.getDataRange().getValues();
-  for (let i = 1; i < data.length; i++) {
-    if (data[i][0] === formId && data[i][1] === responseId) {
-      return true;
-    }
+  const data = {};
+  for (const {field, id} of mapping) {
+    if (id && answers.has(id)) data[field] = answers.get(id);
   }
-  return false;
+  if (data.price_sale_thb !== undefined && data.price_sale_thb !== '') {
+    data.price_sale_thb = convertMillionToBaht_(data.price_sale_thb);
+    if (data.price_sale_thb === null) throw new Error('ราคาขายต้องเป็นจำนวนล้านบาท');
+  }
+  data.contact_phone = normalizePhone_(data.contact_phone);
+  return data;
 }
 
-/**
- * บันทึกสถานะการนำเข้า
- */
-function logFormSubmission(formId, responseId, propertyId, status, errorMsg, rawTimestamp) {
-  const ss = getSpreadsheet();
-  const sheet = getOrCreateSheet(ss, 'Form_Submissions', FORM_SUBMISSIONS_HEADERS);
-  sheet.appendRow([
-    formId,
-    responseId,
-    propertyId || '',
-    status,
-    nowBangkok(),
-    errorMsg || '',
-    rawTimestamp || ''
-  ]);
-}
-
-/**
- * ตัวรับคำตอบจากฟอร์ม (ติดตั้งเป็นทริกเกอร์เมื่อพร้อม)
- * ใช้ form_id + response_id เป็นคีย์กันซ้ำ
- */
 function onFormSubmit(e) {
+  if (!e || !e.triggerUid || !e.response || !e.source) throw new Error('ต้องเรียกจากทริกเกอร์ของฟอร์ม');
+  const formId = e.source.getId();
+  if (formId !== getConfig_().formId) throw new Error('ฟอร์มต้นทางไม่ตรงกับ FORM_ID');
+  const responseId = e.response.getId();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
   try {
-    const response = e.response;
-    const formId = e.source.getId();
-    const responseId = response.getId();
-    const timestamp = response.getTimestamp();
+    const ss = getSpreadsheet_();
+    const submissions = getOrCreateSheet_(ss, 'Form_Submissions', FORM_SUBMISSIONS_HEADERS);
+    if (submissions.getDataRange().getValues().some(row => row[0] === formId && row[1] === responseId)) return;
 
-    if (isResponseAlreadyProcessed(formId, responseId)) {
-      Logger.log('ข้าม response ที่ประมวลผลแล้ว: ' + responseId);
-      return;
+    const mapping = readFormMapping_();
+    const itemIds = new Set(e.source.getItems().map(item => String(item.getId())));
+    if (mapping.some(entry => entry.id && !itemIds.has(entry.id))) {
+      throw new Error('พบ Item ID ที่ไม่มีในฟอร์ม ให้รัน reportMappingGaps');
     }
-
-    // อ่านคำตอบจริง
-    const itemResponses = response.getItemResponses();
-    const answers = {};
-    itemResponses.forEach(ir => {
-      answers[ir.getItem().getId()] = ir.getResponse();
+    const answers = new Map(e.response.getItemResponses().map(answer => [
+      String(answer.getItem().getId()), answer.getResponse()
+    ]));
+    const data = mapFormAnswers_(mapping, answers);
+    const properties = ss.getSheetByName('Properties');
+    const existing = properties && properties.getDataRange().getValues()
+      .find(row => row[PROPERTIES_HEADERS.indexOf('source_response_id')] === responseId);
+    const propertyId = existing ? existing[0] : createProperty_({
+      ...data, source_response_id: responseId, status_relpos: 'pending_post'
     });
-
-    // TODO: ใช้ Form_Mapping เพื่อแปลง Item ID → ข้อมูลทรัพย์
-    // ตัวอย่างการแปลงราคา (ต้องมี Mapping ครบถ้วนก่อน)
-    const priceSaleMillion = answers['PLACEHOLDER_PRICE_ITEM_ID']; // แทนด้วย ID จริง
-    const priceSaleThb = convertMillionToBaht(priceSaleMillion);
-
-    const propertyId = createProperty({
-      source_response_id: responseId,
-      price_sale_thb: priceSaleThb || '',
-      status_relpos: 'pending_post',
-      property_availability: answers['PLACEHOLDER_STATUS_ITEM_ID'] || ''
-    });
-
-    logFormSubmission(formId, responseId, propertyId, 'processed', '', timestamp);
-    Logger.log('สร้างทรัพย์สำเร็จ: ' + propertyId + ' (ราคาบาท: ' + priceSaleThb + ')');
-
-  } catch (err) {
-    Logger.log('เกิดข้อผิดพลาดใน onFormSubmit: ' + err.message);
-    // บันทึก error ถ้าต้องการ
+    submissions.appendRow([formId, responseId, propertyId, 'processed', nowBangkok_(), '', e.response.getTimestamp()]);
+    SpreadsheetApp.flush();
+  } finally {
+    lock.releaseLock();
   }
+}
+
+function installFormSubmitTrigger() {
+  requireRole_([ROLES.ADMIN]);
+  const form = FormApp.openById(getConfig_().formId);
+  const exists = ScriptApp.getProjectTriggers().some(trigger =>
+    trigger.getHandlerFunction() === 'onFormSubmit' && trigger.getTriggerSourceId() === form.getId());
+  if (!exists) ScriptApp.newTrigger('onFormSubmit').forForm(form).onFormSubmit().create();
 }

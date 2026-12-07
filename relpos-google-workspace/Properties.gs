@@ -7,15 +7,15 @@ const PROPERTIES_HEADERS = [
   'property_id', 'code', 'listing_type', 'property_type', 'project_name',
   'province', 'district', 'subdistrict', 'price_sale_thb', 'price_rent_thb',
   'status_relpos', 'property_availability', 'employer_code', 'assigned_agent',
-  'created_at', 'updated_at', 'source_response_id'
+  'created_at', 'updated_at', 'source_response_id', 'contact_phone'
 ];
 
 /**
  * สร้างแท็บ Properties ถ้ายังไม่มี
  */
-function initPropertiesSheet() {
-  const ss = getSpreadsheet();
-  getOrCreateSheet(ss, 'Properties', PROPERTIES_HEADERS);
+function initPropertiesSheet_() {
+  const ss = getSpreadsheet_();
+  getOrCreateSheet_(ss, 'Properties', PROPERTIES_HEADERS);
   Logger.log('แท็บ Properties พร้อมใช้งาน');
 }
 
@@ -24,12 +24,22 @@ function initPropertiesSheet() {
  * @param {Object} data
  * @returns {string} property_id
  */
-function createProperty(data) {
-  const ss = getSpreadsheet();
-  const sheet = getOrCreateSheet(ss, 'Properties', PROPERTIES_HEADERS);
+function createProperty_(data) {
+  const ss = getSpreadsheet_();
+  const sheet = getOrCreateSheet_(ss, 'Properties', PROPERTIES_HEADERS);
 
-  const propertyId = generatePropertyId();
-  const now = nowBangkok();
+  const existingHeaders = sheet.getRange(1, 1, 1, PROPERTIES_HEADERS.length - 1).getValues()[0];
+  if (existingHeaders.some((value, index) => value !== PROPERTIES_HEADERS[index])) {
+    throw new Error('ตรวจหัวตาราง Properties ตามลำดับคอลัมน์ของระบบ');
+  }
+  const phoneColumn = PROPERTIES_HEADERS.indexOf('contact_phone') + 1;
+  const header = sheet.getRange(1, phoneColumn);
+  if (!header.getValue() && sheet.getLastColumn() === phoneColumn - 1) {
+    header.setValue('contact_phone');
+  }
+  if (header.getValue() !== 'contact_phone') throw new Error('ตรวจหัวคอลัมน์ contact_phone');
+  const propertyId = generatePropertyId_();
+  const now = nowBangkok_();
 
   const row = [
     propertyId,
@@ -48,18 +58,21 @@ function createProperty(data) {
     data.assigned_agent || '',
     now,
     now,
-    data.source_response_id || ''
+    data.source_response_id || '',
+    ''
   ];
 
-  sheet.appendRow(row);
+  row[phoneColumn - 1] = data.contact_phone ? "'" + normalizePhone_(data.contact_phone) : '';
+  sheet.appendRow(row.map(value => typeof value === 'string' && value.startsWith('=')
+    ? "'" + value : value));
   return propertyId;
 }
 
 /**
  * ค้นหาทรัพย์ตาม property_id
  */
-function findPropertyById(propertyId) {
-  const ss = getSpreadsheet();
+function findPropertyById_(propertyId) {
+  const ss = getSpreadsheet_();
   const sheet = ss.getSheetByName('Properties');
   if (!sheet) return null;
 

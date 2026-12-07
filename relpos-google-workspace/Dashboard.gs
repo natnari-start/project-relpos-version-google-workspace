@@ -7,14 +7,15 @@
  * @returns {Object}
  */
 function getDashboardSummary() {
-  const ss = getSpreadsheet();
+  requireRole_([ROLES.ADMIN, ROLES.VIEWER]);
+  const ss = getSpreadsheet_();
   const summary = {
     totalProperties: 0,
-    byStatus: {},
+    byStatus: Object.create(null),
     totalListings: 0,
     totalPosts: 0,
     totalLeads: 0,
-    generatedAt: nowBangkok()
+    generatedAt: nowBangkok_()
   };
 
   // นับทรัพย์ตามสถานะ
@@ -45,10 +46,12 @@ function getDashboardSummary() {
  * สร้างแท็บระบบทั้งหมด (รันครั้งเดียวเพื่อเริ่มต้น)
  */
 function initializeAllSystemSheets() {
-  initPropertiesSheet();
-  initFormSubmissionsSheet();
-  initListingsSheets();
-  initLeadsSheet();
-  initEmployerSheets();
+  requireRole_([ROLES.ADMIN]);
+  initFormMappingSheet_();
+  initPropertiesSheet_();
+  initFormSubmissionsSheet_();
+  initListingsSheets_();
+  initLeadsSheet_();
+  initEmployerSheets_();
   Logger.log('สร้างแท็บระบบทั้งหมดสำเร็จ');
 }

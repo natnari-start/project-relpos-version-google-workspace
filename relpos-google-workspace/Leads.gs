@@ -7,23 +7,23 @@ const LEADS_HEADERS = [
   'source_channel', 'status', 'notes', 'created_at', 'updated_at'
 ];
 
-function initLeadsSheet() {
-  const ss = getSpreadsheet();
-  getOrCreateSheet(ss, 'Leads', LEADS_HEADERS);
+function initLeadsSheet_() {
+  const ss = getSpreadsheet_();
+  getOrCreateSheet_(ss, 'Leads', LEADS_HEADERS);
   Logger.log('แท็บ Leads พร้อมใช้งาน');
 }
 
-function createLead(data) {
-  const ss = getSpreadsheet();
-  const sheet = getOrCreateSheet(ss, 'Leads', LEADS_HEADERS);
+function createLead_(data) {
+  const ss = getSpreadsheet_();
+  const sheet = getOrCreateSheet_(ss, 'Leads', LEADS_HEADERS);
   const leadId = 'LEAD-' + Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyyMMddHHmmss');
-  const now = nowBangkok();
+  const now = nowBangkok_();
   sheet.appendRow([
     leadId,
     data.property_id || '',
     data.listing_id || '',
     data.full_name || '',
-    normalizePhone(data.phone),
+    data.phone ? "'" + normalizePhone_(data.phone) : '',
     data.source_channel || '',
     data.status || 'interested',
     data.notes || '',
