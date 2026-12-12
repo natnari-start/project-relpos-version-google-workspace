@@ -1,0 +1,7 @@
+{
+  "FORM_ID": "REPLACE_WITH_FORM_ID",
+  "SPREADSHEET_ID": "REPLACE_WITH_SPREADSHEET_ID",
+  "SETUP_ADMIN_EMAIL": "admin@example.invalid",
+  "INTAKE_TEAM": "team-example",
+  "INTAKE_ENABLED": "no"
+}

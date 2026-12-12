@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<base target="_top">
+<style>
+:root{font:16px system-ui,sans-serif;color:#172e29;background:#f5f6f1}
+*{box-sizing:border-box} body{margin:0} header{background:#153b32;color:white;padding:24px max(20px,calc((100% - 1120px)/2))}
+header h1{margin:0;font-size:1.65rem} header p{margin:4px 0 0;color:#d1e6dd}
+main{width:min(1120px,calc(100% - 34px));margin:24px auto}
+nav,.toolbar,.metrics,.filters{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+button{cursor:pointer;border:1px solid #b6cbc0;border-radius:8px;background:white;color:#183c32;padding:9px 13px;font:inherit}
+button:hover,button:focus-visible{background:#e4f2e9} .primary{background:#1d664d;color:white}.primary:hover{background:#174f3d}
+.card,details,dialog{background:white;border:1px solid #d5ded6;border-radius:12px;padding:16px;margin:12px 0}
+dialog{width:min(650px,93vw);margin:auto;max-height:90vh} dialog::backdrop{background:#102b2490}
+h2,h3{margin:0 0 10px} h2{font-size:1.35rem} h3{font-size:1.08rem}
+label{display:grid;gap:4px;font-size:.95rem} input,textarea,select{font:inherit;border:1px solid #b6cbc0;border-radius:7px;padding:8px;width:100%;background:white}
+input[type=checkbox]{width:auto} textarea{min-height:90px} .fields{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}
+.wide{grid-column:1/-1}.metric{font-weight:700}.muted{color:#51665e} .warning{color:#893820}
+pre{white-space:pre-wrap;font:inherit;overflow-wrap:anywhere} summary{cursor:pointer;font-weight:700}
+ul{padding-left:22px} a{color:#15573e;overflow-wrap:anywhere} [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><h1>RELPOS</h1><p>จัดการงานลงประกาศอสังหาริมทรัพย์</p></header>
+<main>
+  <nav id="nav"></nav>
+  <p id="notice" role="status" aria-live="polite"></p>
+  <section id="screen"></section>
+  <dialog id="editor"><form id="form"><h2 id="editorTitle"></h2><div class="fields" id="fields"></div>
+    <div class="toolbar"><button type="submit" class="primary">บันทึก</button><button type="button" id="cancel">ยกเลิก</button></div>
+    <p id="editorError" role="alert"></p></form></dialog>
+</main>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const screen = byId('screen');
+const editor = byId('editor');
+let data, submitAction, fixedValues, afterSubmit;
+const labels = {
+  sale:'ขาย',rent:'ให้เช่า',both:'ขายและเช่า',received:'รับทรัพย์',verified:'ยืนยันแล้ว',draft:'ร่าง',
+  approved:'อนุมัติแล้ว',changes:'ส่งกลับแก้',posted:'เผยแพร่แล้ว',lead:'มีผู้สนใจ',closed:'ปิดงาน',
+  withdrawn:'ถอนประกาศ',verify:'โทรยืนยัน',confirmed:'โทรยืนยันแล้ว',follow_up:'ติดตาม',
+  interested:'สนใจ',viewing:'นัดชม',not_interested:'ไม่สนใจ',won:'ปิดดีล',open:'รอดำเนินการ',
+  done:'เสร็จแล้ว',cancelled:'ยกเลิก',assigned:'มอบหมาย',updated:'แก้ไข',new_lead:'ผู้สนใจใหม่',
+  task_done:'ปิดงานติดตาม',property_changed:'ข้อมูลทรัพย์เปลี่ยน'
+};
+const label = key => labels[key] || key || 'ยังไม่ได้ระบุ';
+const canWrite = () => data.role !== 'Viewer';
+const canManage = () => ['Admin','Manager'].includes(data.role);
+const request = (method,...args) => new Promise((resolve,reject) =>
+  google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[method](...args));
+const node = (tag,text,classes) => {
+  const element = document.createElement(tag);
+  if (text != null) element.textContent = text;
+  if (classes) element.className = classes;
+  return element;
+};
+function button(text, action, classes) {
+  const el = node('button',text,classes);
+  el.type = 'button';
+  el.onclick = () => Promise.resolve().then(action).catch(error => byId('notice').textContent = error.message);
+  return el;
+}
+function card(title, parent=screen) {
+  const el = node('section',null,'card');
+  el.append(node('h3',title));
+  parent.append(el);
+  return el;
+}
+function link(text,url) {
+  const el=node('a',text);
+  if (/^https?:\/\//i.test(url)) el.href=url;
+  el.target='_blank';
+  el.rel='noopener noreferrer';
+  return el;
+}
+function clear(title) {
+  screen.replaceChildren(node('h2',title));
+  byId('notice').textContent='';
+}
+function money(value) {
+  return value === '' || value == null ? '—' : Number(value).toLocaleString('th-TH');
+}
+function field(key,title,type='text',options=[],initial='') {
+  return {key,title,type,options,initial};
+}
+function select(key,title,options,initial='') {
+  return field(key,title,'select',options.map(x => Array.isArray(x) ? x : [x,label(x)]),initial);
+}
+function input(spec) {
+  const wrapper=node('label',spec.title,spec.type==='textarea' || spec.type==='checkbox' ? 'wide' : '');
+  const el=node(spec.type==='select'||spec.type==='multi' ? 'select' : spec.type==='textarea' ? 'textarea' : 'input');
+  el.name=spec.key;
+  if (el.tagName==='SELECT') {
+    el.multiple=spec.type==='multi';
+    if (!el.multiple) el.append(new Option('เลือกหรือเว้นว่าง',''));
+    for (const [value,title] of spec.options) {
+      const option=new Option(title,value);
+      option.selected=el.multiple && spec.initial.includes(value);
+      el.append(option);
+    }
+  } else if (el.tagName==='INPUT') el.type=spec.type;
+  if (spec.type==='checkbox') el.checked=Boolean(spec.initial);
+  else if (!el.multiple) el.value=spec.initial ?? '';
+  wrapper.append(el);
+  return wrapper;
+}
+function edit(title,action,values,specs,callback) {
+  submitAction=action; fixedValues=values; afterSubmit=callback;
+  byId('editorTitle').textContent=title;
+  byId('editorError').textContent='';
+  byId('fields').replaceChildren(...specs.map(input));
+  editor.showModal();
+}
+byId('cancel').onclick=()=>editor.close();
+byId('form').onsubmit=async event=>{
+  event.preventDefault();
+  const save=event.target.querySelector('[type=submit]');
+  save.disabled=true;
+  const payload={...fixedValues};
+  for (const el of byId('fields').querySelectorAll('[name]')) {
+    payload[el.name]=el.type==='checkbox' ? el.checked : el.multiple ? [...el.selectedOptions].map(o=>o.value) : el.value;
+  }
+  try {
+    const result=await request('relposWrite',submitAction,payload);
+    editor.close();
+    data=await request('relposRead');
+    await afterSubmit(result);
+    byId('notice').textContent='บันทึกแล้ว';
+  } catch(error) {
+    byId(editor.open?'editorError':'notice').textContent=error.message;
+  } finally { save.disabled=false; }
+};
+function dashboard(){
+  clear('ภาพรวมงาน');
+  const metrics=node('div',null,'metrics');
+  const show=(name,rows)=>metrics.append(button(name+' '+rows.length,()=>registry(new Set(rows.map(row=>row.property_id))), 'metric'));
+  show('ทรัพย์ทั้งหมด',data.properties); show('ประกาศ',data.listings); show('โพสต์จริง',data.posts); show('ผู้สนใจ',data.leads);
+  show('ครบกำหนดวันนี้',data.tasks.filter(t=>t.due_at===data.today));
+  show('เกินกำหนด',data.tasks.filter(t=>t.due_at && t.due_at<data.today));
+  screen.append(metrics);
+  const status=card('ทรัพย์ตามสถานะ');
+  for (const key of new Set(data.properties.map(row=>row.status_relpos))) {
+    const rows=data.properties.filter(row=>row.status_relpos===key);
+    status.append(button(label(key)+' '+rows.length,()=>registry(new Set(rows.map(row=>row.property_id)))));
+  }
+  for(const [name,rows] of [['โพสต์ตามช่องทาง',data.posts],['ผู้สนใจตามช่องทาง',data.leads]]) {
+    const section=card(name);
+    for(const channel of new Set(rows.map(row=>row.channel))) {
+      const filtered=rows.filter(row=>row.channel===channel);
+      section.append(button(channel+' '+filtered.length,()=>registry(new Set(filtered.map(row=>row.property_id)))));
+    }
+  }
+}
+function registry(ids) {
+  clear('ทะเบียนทรัพย์');
+  if (canWrite()) screen.append(button('เพิ่มทรัพย์',()=>edit('เพิ่มทรัพย์','create',{},propertyFields({}),openDetail),'primary'));
+  const filters=node('div',null,'filters');
+  const source=data.properties.filter(row=>!ids||ids.has(row.property_id));
+  const values=key=>[...new Set(source.map(row=>row[key]).filter(Boolean))];
+  filters.append(...[
+    field('query','ค้นหาชื่อหรือทำเล'),select('purpose','ขายหรือเช่า',['sale','rent','both']),
+    select('type','ประเภททรัพย์',values('property_type')),select('province','จังหวัด',values('province')),
+    select('status','สถานะงาน',values('status_relpos')),field('min','ราคาต่ำสุด','number'),field('max','ราคาสูงสุด','number')
+  ].map(input));
+  const results=node('div');
+  function render(){
+    const query=Object.fromEntries([...filters.querySelectorAll('[name]')].map(el=>[el.name,el.value]));
+    results.replaceChildren();
+    for(const p of source){
+      const description=[p.code,p.project_name,p.property_type,p.province,p.district].filter(Boolean).join(' ');
+      const prices=(query.purpose==='sale'?[p.price_sale_thb]:query.purpose==='rent'?[p.price_rent_thb]:[p.price_sale_thb,p.price_rent_thb]);
+      if (!description.toLowerCase().includes(query.query.trim().toLowerCase()) ||
+          (query.type && p.property_type!==query.type) || (query.province && p.province!==query.province) ||
+          (query.status && p.status_relpos!==query.status) ||
+          (query.purpose && p.listing_type!==query.purpose && p.listing_type!=='both') ||
+          ((query.min||query.max) && !prices.some(price=>price!=='' && (!query.min||price>=Number(query.min)) && (!query.max||price<=Number(query.max))))) continue;
+      const item=card(p.project_name||p.property_type||p.code,results);
+      item.append(node('p',[p.code,p.district,p.province,label(p.status_relpos)].filter(Boolean).join(' · ')),
+        node('p','ขาย '+money(p.price_sale_thb)+' บาท · เช่า '+money(p.price_rent_thb)+' บาท/เดือน','muted'),
+        button('เปิดทรัพย์',()=>openDetail(p.property_id)));
+    }
+    if (!results.children.length) results.append(node('p','ไม่มีรายการที่ตรงกับเงื่อนไข','muted'));
+  }
+  filters.oninput=render;
+  screen.append(filters,results);
+  render();
+}
+function propertyFields(p){
+  return [
+    field('project_name','ชื่อโครงการ','text',[],p.project_name),field('property_type','ประเภททรัพย์','text',[],p.property_type),
+    field('province','จังหวัด','text',[],p.province),field('district','เขตหรืออำเภอ','text',[],p.district),
+    field('subdistrict','แขวงหรือตำบล','text',[],p.subdistrict),field('road_or_soi','ถนนหรือซอย','text',[],p.road_or_soi),
+    select('listing_type','ประเภทประกาศ',['sale','rent','both'],p.listing_type),
+    field('price_sale_thb','ราคาขาย (บาท)','text',[],p.price_sale_thb),field('price_rent_thb','ค่าเช่า (บาท/เดือน)','text',[],p.price_rent_thb),
+    field('usable_area_sq_m','พื้นที่ใช้สอย (ตร.ม.)','text',[],p.usable_area_sq_m),field('land_sq_wa','พื้นที่ดิน (ตร.ว.)','text',[],p.land_sq_wa),
+    field('property_availability','สถานะทรัพย์ที่ยืนยัน','text',[],p.property_availability),
+    field('contact_name','ชื่อเจ้าของหรือผู้ติดต่อ','text',[],p.contact_name),field('contact_role','ความสัมพันธ์กับทรัพย์','text',[],p.contact_role),
+    field('contact_phone','เบอร์โทรหรือช่องทางติดต่อ','text',[],p.contact_phone),
+    field('employer_code','รหัสผู้ว่าจ้าง','text',[],p.employer_code),field('job_date','วันที่รับงาน','date',[],p.job_date),
+  ];
+}
+async function openDetail(id){
+  const d=await request('relposRead',id);
+  const p=d.property, editable=canWrite()&&!['closed','withdrawn'].includes(p.status_relpos);
+  const change=(title,command,values,fields)=>edit(title,command,{property_id:id,...values},fields,()=>openDetail(id));
+  const note=(title='หมายเหตุ')=>field('notes',title,'textarea');
+  clear(p.project_name||p.property_type||p.code);
+  screen.append(button('กลับทะเบียนทรัพย์',()=>registry()),node('p',[p.code,p.property_type,p.district,p.province,label(p.status_relpos)].filter(Boolean).join(' · ')));
+  const summary=card('ข้อมูลทรัพย์');
+  summary.append(node('p','ประเภทประกาศ '+label(p.listing_type)+' · สถานะจากผู้ให้ข้อมูล '+label(p.property_availability)),
+    node('p','ขาย '+money(p.price_sale_thb)+' บาท · เช่า '+money(p.price_rent_thb)+' บาท/เดือน'),
+    node('p','พื้นที่ใช้สอย '+money(p.usable_area_sq_m)+' ตร.ม. · พื้นที่ดิน '+money(p.land_sq_wa)+' ตร.ว.'));
+  if(!p.listing_type || (p.listing_type!=='sale'&&!p.price_rent_thb)) summary.append(node('p','ข้อมูลเช่ายังไม่ครบ กรุณายืนยันประเภทและค่าเช่าก่อนร่าง','warning'));
+  if(canWrite()){
+    if(p.contact_name||p.contact_phone) summary.append(node('p',[p.contact_name,p.contact_role,p.contact_phone].filter(Boolean).join(' · ')));
+    if(p.assigned_agent) summary.append(node('p','ผู้รับผิดชอบ '+p.assigned_agent));
+    if(p.intake_flags) summary.append(node('p',p.intake_flags,'warning'));
+    if(p.form_details){
+      const more=node('details');
+      const values=JSON.parse(p.form_details);
+      const names={map_url:'แผนที่',bedrooms:'ห้องนอน',bathrooms:'ห้องน้ำ',other_rooms:'ห้องอื่น',total_floors:'จำนวนชั้น',
+        unit_floor:'ชั้นของห้อง',orientation:'ทิศทาง',unit_position:'ตำแหน่งห้อง',price_negotiable:'ต่อรองราคา',
+        transfer_cost_payer:'ค่าโอน',parking_type:'ประเภทที่จอด',parking_spaces:'จำนวนที่จอดรถ',parking_capacity:'จำนวนคันที่จอดได้',
+        parking_extra_cost:'ค่าที่จอดเพิ่มเติม',parking_entitlement:'สิทธิ์จอดรถ',parking_vehicle_type:'ประเภทรถ',
+        ev_charger:'จุดชาร์จรถไฟฟ้า',parking_restrictions:'ข้อจำกัดที่จอด',construction_year_be:'ปีก่อสร้าง',
+        property_condition:'สภาพทรัพย์',project_amenities:'สิ่งอำนวยความสะดวก',furnishings:'เฟอร์นิเจอร์และเครื่องใช้ไฟฟ้า',
+        selling_points:'จุดเด่น',nearby_places:'สถานที่ใกล้เคียง',access_and_area:'เส้นทางและสภาพแวดล้อม',
+        disclosed_restrictions:'ข้อจำกัดและค่าใช้จ่าย',mortgage_and_common_fees:'ภาระจำนองและค่าส่วนกลาง',
+        current_occupant:'ผู้พักอาศัย',occupant_status:'สถานะของผู้พักอาศัย',viewing_notice_days:'แจ้งนัดล่วงหน้า (วัน)',
+        viewing_conditions:'เงื่อนไขเข้าชม',preferred_contact_time:'เวลาติดต่อสะดวก',co_broker_allowed:'รับนายหน้าร่วม'};
+      more.append(node('summary','รายละเอียดจากฟอร์ม'),...Object.entries(values).map(([key,value])=>node('p',(names[key]||key)+' · '+value)));
+      summary.append(more);
+    }
+    d.attachments.forEach((url,index)=>{const line=node('p');line.append(link('ไฟล์แนบ '+(index+1),url));summary.append(line)});
+    const employer=data.employers.find(row=>row.code===p.employer_code);
+    if(employer&&p.job_date) summary.append(button('ข้อตกลง ณ วันที่รับงาน',()=>conditions(employer.employer_id,p.job_date,()=>openDetail(id))));
+  }
+  if(editable){
+    summary.append(button('แก้ไขทรัพย์',()=>change('แก้ไขทรัพย์','update',{},propertyFields(p))),
+      button('บันทึกโทรยืนยัน',()=>change('บันทึกโทรยืนยัน','verify',{},[select('outcome','ผลโทร',['confirmed','follow_up']),
+        field('due_at','วันโทรอีกครั้ง','date'),note('ผลโทรและรายการที่ตรวจแล้ว'),...propertyFields(p)])));
+    if(canManage()) summary.append(button('มอบหมายงาน',()=>change('มอบหมายงาน','assign',{},[
+      select('assigned_agent','ผู้รับผิดชอบ',data.staff.filter(row=>row.team===p.team&&row.role!=='Viewer').map(row=>[row.email,row.email]))])),
+      button('ปิดงานหรือถอนประกาศ',()=>change('ปิดงานหรือถอนประกาศ','close',{},[
+        select('status','สถานะ',['closed','withdrawn']),note(),field('checked','ถอนโพสต์จริงครบทุกช่องทาง','checkbox')])));
+  }
+  const listings=card('ประกาศและช่องทาง');
+  const draft=(type,row={})=>change('ร่างประกาศ '+label(type),'draft',{listing_type:type,listing_id:row.listing_id},[
+    field('channels','ช่องทางเผยแพร่','multi',data.channels.map(c=>[c,c]),row.planned||[]),
+    field('content','เนื้อหาร่าง (เว้นว่างเพื่อใช้เทมเพลต)','textarea',[],row.content)]);
+  if(editable&&p.verified_at){
+    for(const type of ['sale','rent'].filter(type=>[type,'both'].includes(p.listing_type))){
+      listings.append(button('สร้างร่าง'+label(type),()=>draft(type)),
+        button('เตรียมพรอมต์ AI '+label(type),async()=>{
+          const content=await request('relposDraftPrompt',id,type);
+          const output=node('textarea');output.readOnly=true;output.value=content;output.setAttribute('aria-label','พรอมต์ AI');
+          card('พรอมต์สำหรับคัดลอกไปช่วยร่าง',listings).append(output);
+        }));
+    }
+  }
+  for(const row of d.listings){
+    const item=card(row.title||label(row.listing_type),listings);
+    item.append(node('p',label(row.status)),node('p','ยังไม่ได้ลง '+(row.remaining.join(', ')||'—')));
+    if(row.content) item.append(node('pre',row.content));
+    for(const post of d.posts.filter(post=>post.listing_id===row.listing_id)){
+      const line=node('p',post.channel+' · '+post.posted_at+(post.withdrawal_at?' · ถอนแล้ว':'')+' ');
+      if(post.post_url) line.append(link('เปิดโพสต์จริง',post.post_url));
+      if(post.posted_by) line.append(document.createTextNode(' · '+post.posted_by+(post.notes?' · '+post.notes:'')));
+      item.append(line);
+    }
+    if(!editable) continue;
+    const ref={listing_id:row.listing_id};
+    if(['draft','changes'].includes(row.status)) item.append(button('แก้ร่าง',()=>draft(row.listing_type,row)));
+    if(canManage()&&row.status==='draft') item.append(button('พิจารณาร่าง',()=>change('พิจารณาร่าง','review',ref,[
+      select('result','ผลพิจารณา',['approved','changes']),field('checked','ตรวจราคา ขนาด สถานะ และข้อมูลที่จะเผยแพร่แล้ว','checkbox'),note()])));
+    if(['approved','posted'].includes(row.status)) item.append(button('บันทึกโพสต์จริง',()=>change('บันทึกโพสต์จริง','post',ref,[
+      select('channel','ช่องทาง',row.planned),field('post_url','URL โพสต์จริง','url'),field('posted_at','วันที่เผยแพร่','date',[],data.today),note()])));
+    if(row.status==='posted') item.append(button('เพิ่มผู้สนใจ',()=>change('เพิ่มผู้สนใจ','lead',ref,[
+      field('full_name','ชื่อผู้สนใจ'),field('phone','เบอร์โทร','tel'),select('source_channel','ช่องทางที่มา',data.channels),
+      field('due_at','วันติดตาม','date',[],data.today),note()])));
+  }
+  const leads=card('ผู้สนใจ');
+  for(const row of d.leads){
+    const item=card(row.full_name||label(row.status),leads);
+    item.append(node('p',[row.phone,row.source_channel,label(row.status)].filter(Boolean).join(' · ')));
+    if(editable) item.append(button('บันทึกติดตามหรือนัดชม',()=>change('บันทึกติดตามหรือนัดชม','follow',{lead_id:row.lead_id},[
+      select('status','ผลติดตาม',['interested','viewing','not_interested','won'],row.status),
+      field('due_at','วันที่นัดหรือติดตาม','date'),note()])));
+  }
+  const tasks=card('งานติดตามและแจ้งเตือน');
+  for(const row of d.tasks){
+    const item=card(label(row.kind),tasks);
+    item.append(node('p',[label(row.status),row.due_at,row.notes].filter(Boolean).join(' · '),row.status==='open'&&row.due_at<=data.today?'warning':''));
+    if(editable&&row.kind!=='verify'&&row.status==='open') item.append(button('ทำเสร็จแล้ว',()=>change('ปิดงานติดตาม','completeTask',{task_id:row.task_id},[note()])));
+  }
+  if(d.history.length){
+    const log=node('details');log.append(node('summary','ประวัติการทำงาน'));
+    [...d.history].reverse().forEach(row=>log.append(node('p',[row.at,label(row.action),row.actor,row.notes].filter(Boolean).join(' · '))));
+    screen.append(log);
+  }
+}
+function employers(){
+  clear('ผู้ว่าจ้างและข้อตกลง');
+  const forms={
+    employer:[field('code','รหัส'),field('name','ชื่อผู้ว่าจ้าง'),field('contact_name','ชื่อผู้ติดต่อ'),field('phone','โทรศัพท์','tel'),field('email','อีเมล','email')],
+    category:[field('code','รหัส'),field('name','ชื่อหมวด'),field('notes','รายละเอียด','textarea')],
+    item:[field('code','รหัส'),field('name','ชื่อรายการ'),select('category_id','หมวด',data.categories.map(row=>[row.category_id,row.category_name])),
+      select('value_type','ชนิดข้อมูล',[['text','ข้อความ'],['number','ตัวเลข'],['boolean','จริงหรือเท็จ'],['date','วันที่'],['json','JSON']]),field('unit','หน่วย')]
+  };
+  for(const [kind,title] of [['employer','เพิ่มผู้ว่าจ้าง'],['category','เพิ่มหมวดเงื่อนไข'],['item','เพิ่มรายการเงื่อนไข']]){
+    if(canManage()&&(kind==='employer'||data.role==='Admin')) screen.append(button(title,()=>edit(title,kind,{},forms[kind],employers)));
+  }
+  for(const row of data.employers){
+    const item=card(row.name+' · '+row.code);
+    const date=input(field('asOf','วันที่ต้องการตรวจ','date',[],data.today));
+    item.append(date,button('ดูข้อตกลงย้อนหลัง',()=>conditions(row.employer_id,date.querySelector('input').value,employers)));
+    if(canManage()) item.append(button('เพิ่มข้อตกลง',()=>edit('เพิ่มข้อตกลง','condition',{employer_id:row.employer_id},[
+      select('item_id','เงื่อนไข',data.items.map(item=>[item.item_id,item.item_name])),field('value','ค่าที่ตกลง'),
+      field('unit','หน่วย'),field('effective_from','เริ่มมีผล','date',[],data.today),field('effective_to','สิ้นสุด','date'),
+      field('notes','เงื่อนไขชำระหรือหมายเหตุ','textarea')],employers)));
+  }
+}
+async function conditions(id,date,back){
+  const ctx=await request('relposConditions',id,date);
+  clear(ctx.employer+' · '+ctx.date);
+  screen.append(button('ย้อนกลับ',back));
+  if(!ctx.conditions.length) screen.append(node('p','ไม่มีข้อตกลงที่มีผลในวันดังกล่าว'));
+  for(const item of ctx.conditions) card(item.item_name).append(node('p',item.value+' '+(item.unit||'')),
+    node('p',item.effective_from+' ถึง '+(item.effective_to||'ปัจจุบัน')),node('p',item.notes));
+}
+(async()=>{
+  try{
+    byId('notice').textContent='กำลังโหลดข้อมูล';
+    data=await request('relposRead');
+    byId('nav').append(button('ภาพรวม',dashboard),button('ทะเบียนทรัพย์',()=>registry()));
+    if(canWrite()) byId('nav').append(button('ผู้ว่าจ้าง',employers));
+    dashboard();
+  }catch(error){ byId('notice').textContent=error.message; }
+})();
+</script>
+</body>
+</html>
